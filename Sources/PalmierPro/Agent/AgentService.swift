@@ -6,39 +6,77 @@ import Observation
 final class AgentService {
 
     private var apiKey: String = ""
-    private var apiKeyObserver: NSObjectProtocol?
+    private var customAPIKey: String = ""
+    private var settingsObservers: [NSObjectProtocol] = []
 
-    init() {
-        reloadAPIKey()
-        apiKeyObserver = NotificationCenter.default.addObserver(
-            forName: .anthropicAPIKeyChanged,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.reloadAPIKey()
-            }
+    var provider: AgentProvider = CustomAgentSettings.provider {
+        didSet {
+            guard CustomAgentSettings.provider != provider else { return }
+            CustomAgentSettings.provider = provider
         }
     }
 
-    private func reloadAPIKey() {
+    var customBaseURL: String = CustomAgentSettings.baseURLString {
+        didSet {
+            guard CustomAgentSettings.baseURLString != customBaseURL else { return }
+            CustomAgentSettings.baseURLString = customBaseURL
+        }
+    }
+
+    var customModel: String = CustomAgentSettings.model {
+        didSet {
+            guard CustomAgentSettings.model != customModel else { return }
+            CustomAgentSettings.model = customModel
+        }
+    }
+
+    init() {
+        reloadCredentials()
+        let names: [Notification.Name] = [.anthropicAPIKeyChanged, .customAgentSettingsChanged]
+        for name in names {
+            let token = NotificationCenter.default.addObserver(
+                forName: name,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.reloadCredentials()
+                }
+            }
+            settingsObservers.append(token)
+        }
+    }
+
+    private func reloadCredentials() {
+        provider = CustomAgentSettings.provider
+        customBaseURL = CustomAgentSettings.baseURLString
+        customModel = CustomAgentSettings.model
         Task { [weak self] in
-            let key = await Task.detached(priority: .utility) {
+            let anthropic = await Task.detached(priority: .utility) {
                 AnthropicKeychain.load() ?? ""
             }.value
-            self?.apiKey = key
+            let custom = await Task.detached(priority: .utility) {
+                CustomKeychain.load() ?? ""
+            }.value
+            self?.apiKey = anthropic
+            self?.customAPIKey = custom
         }
     }
 
     isolated deinit {
-        if let token = apiKeyObserver {
+        for token in settingsObservers {
             NotificationCenter.default.removeObserver(token)
         }
     }
 
     var hasApiKey: Bool { !apiKey.isEmpty }
 
+    var usesCustomProvider: Bool { provider == .custom }
+
     var canStream: Bool {
+        if provider == .custom {
+            return CustomAgentSettings.isConfigured
+        }
         if hasApiKey { return true }
         let account = AccountService.shared
         return account.isSignedIn && account.hasCredits
@@ -50,6 +88,19 @@ final class AgentService {
     }
 
     private func selectClient() -> (any AgentClient)? {
+        if provider == .custom {
+            guard let baseURL = OpenAICompatibleRequestBody.normalizeBaseURL(customBaseURL) else {
+                return nil
+            }
+            let modelName = customModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !modelName.isEmpty else { return nil }
+            let key = customAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            return CustomClient(
+                baseURL: baseURL,
+                model: modelName,
+                apiKey: key.isEmpty ? nil : key
+            )
+        }
         let chosen = effectiveModel
         if hasApiKey { return AnthropicClient(apiKey: apiKey, model: chosen) }
         if AccountService.shared.isSignedIn {
@@ -298,7 +349,13 @@ final class AgentService {
 
     func send(text: String, mentions: [AgentMention]) {
         guard canStream else {
-            streamError = .upstream("Sign in to a paid plan or add an Anthropic API key to start.")
+            let message: String
+            if provider == .custom {
+                message = "Set a custom base URL and model in Settings → Agent."
+            } else {
+                message = "Sign in to a paid plan or add an Anthropic API key to start."
+            }
+            streamError = .upstream(message)
             return
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -312,7 +369,7 @@ final class AgentService {
         )
         let analyticsPayload: [String: Any] = [
             "project_id": editor?.projectId ?? "unknown",
-            "model": effectiveModel.rawValue,
+            "model": provider == .custom ? customModel : effectiveModel.rawValue,
         ]
         if sessionActivation.activate() {
             Analytics.capture(.agentSessionStarted, properties: analyticsPayload)

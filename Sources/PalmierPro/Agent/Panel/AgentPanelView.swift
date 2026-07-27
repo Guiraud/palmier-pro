@@ -138,7 +138,16 @@ struct AgentPanelView: View {
 
     @ViewBuilder
     private var modelPicker: some View {
-        if service.hasApiKey {
+        if service.usesCustomProvider {
+            let label = service.customModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !label.isEmpty {
+                Text(label)
+                    .font(.system(size: AppTheme.FontSize.xs, weight: .medium))
+                    .foregroundStyle(AppTheme.Text.secondaryColor)
+                    .lineLimit(1)
+                    .help("Custom model from Settings → Agent")
+            }
+        } else if service.hasApiKey {
             Menu {
                 ForEach(service.availableModels, id: \.self) { m in
                     Button(m.displayName) { service.model = m }
@@ -161,7 +170,12 @@ struct AgentPanelView: View {
 
     @ViewBuilder
     private var byokIndicator: some View {
-        if service.hasApiKey {
+        if service.usesCustomProvider {
+            Text("custom provider")
+                .font(.system(size: AppTheme.FontSize.xs).italic())
+                .foregroundStyle(AppTheme.Text.tertiaryColor)
+                .help("Streaming through your OpenAI-compatible endpoint")
+        } else if service.hasApiKey {
             Text("using API key")
                 .font(.system(size: AppTheme.FontSize.xs).italic())
                 .foregroundStyle(AppTheme.Text.tertiaryColor)
@@ -334,7 +348,7 @@ struct AgentPanelView: View {
             }
 
             Button(action: { SettingsWindowController.shared.show(tab: .agent) }) {
-                Text("or use your own Anthropic key")
+                Text("or use Anthropic / a custom provider")
                     .underline()
                     .foregroundStyle(AppTheme.Text.secondaryColor)
                     .padding(.horizontal, AppTheme.Spacing.sm)

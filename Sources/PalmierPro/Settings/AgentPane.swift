@@ -3,40 +3,88 @@ import SwiftUI
 
 struct AgentPane: View {
     @Bindable private var appState = AppState.shared
-    @State private var hasKey: Bool = false
-    @State private var maskedKey: String = ""
-    @State private var draft: String = ""
-    @FocusState private var isFocused: Bool
+    @State private var provider: AgentProvider = CustomAgentSettings.provider
+    @State private var customBaseURL: String = CustomAgentSettings.baseURLString
+    @State private var customModel: String = CustomAgentSettings.model
+    @State private var hasAnthropicKey: Bool = false
+    @State private var maskedAnthropicKey: String = ""
+    @State private var anthropicDraft: String = ""
+    @State private var hasCustomKey: Bool = false
+    @State private var maskedCustomKey: String = ""
+    @State private var customKeyDraft: String = ""
+    @FocusState private var focusedField: Field?
+
+    private enum Field: Hashable {
+        case anthropicKey, customBaseURL, customModel, customKey
+    }
 
     private let consoleURL = URL(string: "https://console.anthropic.com/settings/keys")!
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppTheme.Spacing.xxl) {
             SettingsSection(title: "AI Chat") {
-                apiKeySection
+                providerPicker
+                if provider == .anthropic {
+                    anthropicSection
+                } else {
+                    customSection
+                }
             }
             SettingsSection(title: "Integrations") {
                 mcpSection
             }
         }
         .onAppear(perform: refresh)
-    }
-
-    private var apiKeySection: some View {
-        VStack(alignment: .leading, spacing: AppTheme.Spacing.smMd) {
-            header
-            keyField
+        .onChange(of: provider) { _, newValue in
+            CustomAgentSettings.provider = newValue
+        }
+        .onChange(of: customBaseURL) { _, newValue in
+            CustomAgentSettings.baseURLString = newValue
+        }
+        .onChange(of: customModel) { _, newValue in
+            CustomAgentSettings.model = newValue
         }
     }
 
-    private var header: some View {
+    private var providerPicker: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.smMd) {
+            Text("Provider")
+                .font(.system(size: AppTheme.FontSize.md, weight: AppTheme.FontWeight.medium))
+                .foregroundStyle(AppTheme.Text.primaryColor)
+
+            Text("Anthropic uses Claude directly or Palmier cloud. Custom talks to any OpenAI-compatible endpoint (Ollama, LM Studio, OpenRouter).")
+                .font(.system(size: AppTheme.FontSize.sm))
+                .foregroundStyle(AppTheme.Text.tertiaryColor)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Picker("Provider", selection: $provider) {
+                ForEach(AgentProvider.allCases) { provider in
+                    Text(provider.displayName).tag(provider)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+    }
+
+    // MARK: - Anthropic
+
+    private var anthropicSection: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.smMd) {
+            anthropicHeader
+            anthropicKeyField
+        }
+        .padding(.top, AppTheme.Spacing.md)
+    }
+
+    private var anthropicHeader: some View {
         VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
             Text("Anthropic API Key")
                 .font(.system(size: AppTheme.FontSize.md, weight: AppTheme.FontWeight.medium))
                 .foregroundStyle(AppTheme.Text.primaryColor)
 
             HStack(alignment: .firstTextBaseline, spacing: AppTheme.Spacing.sm) {
-                Text("Use your own API key for AI chat. Stored in the macOS Keychain.")
+                Text("Optional. Without a key, signed-in accounts use Palmier cloud. Stored in the macOS Keychain.")
                     .font(.system(size: AppTheme.FontSize.sm))
                     .foregroundStyle(AppTheme.Text.tertiaryColor)
                     .fixedSize(horizontal: false, vertical: true)
@@ -57,20 +105,108 @@ struct AgentPane: View {
         }
     }
 
-    private var keyField: some View {
+    private var anthropicKeyField: some View {
         HStack(spacing: AppTheme.Spacing.sm) {
-            fieldBox
-            trailingControl
+            secureField(
+                placeholder: hasAnthropicKey ? maskedAnthropicKey : "sk-ant-…",
+                text: $anthropicDraft,
+                field: .anthropicKey,
+                onSubmit: saveAnthropicKey
+            )
+            keyTrailingControl(
+                draft: anthropicDraft,
+                hasKey: hasAnthropicKey,
+                save: saveAnthropicKey,
+                remove: removeAnthropicKey
+            )
         }
     }
 
-    private var fieldBox: some View {
-        SecureField(placeholder, text: $draft)
+    // MARK: - Custom
+
+    private var customSection: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+            customEndpointFields
+            customKeyFields
+            customPresets
+        }
+        .padding(.top, AppTheme.Spacing.md)
+    }
+
+    private var customEndpointFields: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.smMd) {
+            Text("Endpoint")
+                .font(.system(size: AppTheme.FontSize.md, weight: AppTheme.FontWeight.medium))
+                .foregroundStyle(AppTheme.Text.primaryColor)
+
+            Text("OpenAI-compatible base URL ending in /v1. API key optional for local servers.")
+                .font(.system(size: AppTheme.FontSize.sm))
+                .foregroundStyle(AppTheme.Text.tertiaryColor)
+                .fixedSize(horizontal: false, vertical: true)
+
+            plainField(
+                placeholder: "http://127.0.0.1:11434/v1",
+                text: $customBaseURL,
+                field: .customBaseURL
+            )
+            plainField(
+                placeholder: "Model id (e.g. qwen3.5:35b)",
+                text: $customModel,
+                field: .customModel
+            )
+        }
+    }
+
+    private var customKeyFields: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.smMd) {
+            Text("API Key (optional)")
+                .font(.system(size: AppTheme.FontSize.md, weight: AppTheme.FontWeight.medium))
+                .foregroundStyle(AppTheme.Text.primaryColor)
+
+            HStack(spacing: AppTheme.Spacing.sm) {
+                secureField(
+                    placeholder: hasCustomKey ? maskedCustomKey : "Optional for Ollama / LM Studio",
+                    text: $customKeyDraft,
+                    field: .customKey,
+                    onSubmit: saveCustomKey
+                )
+                keyTrailingControl(
+                    draft: customKeyDraft,
+                    hasKey: hasCustomKey,
+                    save: saveCustomKey,
+                    remove: removeCustomKey
+                )
+            }
+        }
+    }
+
+    private var customPresets: some View {
+        HStack(spacing: AppTheme.Spacing.sm) {
+            Button("Ollama") {
+                if customBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    customBaseURL = "http://127.0.0.1:11434/v1"
+                }
+                if customModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    customModel = "qwen3.5:latest"
+                }
+            }
+            .buttonStyle(.capsule(.secondary, size: .regular))
+
+            Button("LM Studio") {
+                customBaseURL = "http://127.0.0.1:1234/v1"
+            }
+            .buttonStyle(.capsule(.secondary, size: .regular))
+        }
+    }
+
+    // MARK: - Shared fields
+
+    private func plainField(placeholder: String, text: Binding<String>, field: Field) -> some View {
+        TextField(placeholder, text: text)
             .textFieldStyle(.plain)
-            .focused($isFocused)
+            .focused($focusedField, equals: field)
             .font(.system(size: AppTheme.FontSize.sm, design: .monospaced))
             .foregroundStyle(AppTheme.Text.primaryColor)
-            .onSubmit(save)
             .padding(.horizontal, AppTheme.Spacing.md)
             .padding(.vertical, AppTheme.Spacing.smMd)
             .background(
@@ -80,19 +216,48 @@ struct AgentPane: View {
             .overlay(
                 RoundedRectangle(cornerRadius: AppTheme.Radius.sm)
                     .strokeBorder(
-                        isFocused ? AppTheme.Border.primaryColor : AppTheme.Border.subtleColor,
+                        focusedField == field ? AppTheme.Border.primaryColor : AppTheme.Border.subtleColor,
                         lineWidth: AppTheme.BorderWidth.thin
                     )
             )
-            .animation(.easeOut(duration: AppTheme.Anim.hover), value: isFocused)
+            .animation(.easeOut(duration: AppTheme.Anim.hover), value: focusedField)
     }
 
-    private var placeholder: String {
-        hasKey ? maskedKey : "sk-ant-…"
+    private func secureField(
+        placeholder: String,
+        text: Binding<String>,
+        field: Field,
+        onSubmit: @escaping () -> Void
+    ) -> some View {
+        SecureField(placeholder, text: text)
+            .textFieldStyle(.plain)
+            .focused($focusedField, equals: field)
+            .font(.system(size: AppTheme.FontSize.sm, design: .monospaced))
+            .foregroundStyle(AppTheme.Text.primaryColor)
+            .onSubmit(onSubmit)
+            .padding(.horizontal, AppTheme.Spacing.md)
+            .padding(.vertical, AppTheme.Spacing.smMd)
+            .background(
+                RoundedRectangle(cornerRadius: AppTheme.Radius.sm)
+                    .fill(Color.black.opacity(AppTheme.Opacity.muted))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: AppTheme.Radius.sm)
+                    .strokeBorder(
+                        focusedField == field ? AppTheme.Border.primaryColor : AppTheme.Border.subtleColor,
+                        lineWidth: AppTheme.BorderWidth.thin
+                    )
+            )
+            .animation(.easeOut(duration: AppTheme.Anim.hover), value: focusedField)
     }
 
     @ViewBuilder
-    private var trailingControl: some View {
+    private func keyTrailingControl(
+        draft: String,
+        hasKey: Bool,
+        save: @escaping () -> Void,
+        remove: @escaping () -> Void
+    ) -> some View {
         let trimmed = draft.trimmingCharacters(in: .whitespaces)
         if !trimmed.isEmpty {
             Button("Save", action: save)
@@ -112,43 +277,82 @@ struct AgentPane: View {
     }
 
     private func refresh() {
+        provider = CustomAgentSettings.provider
+        customBaseURL = CustomAgentSettings.baseURLString
+        customModel = CustomAgentSettings.model
         Task { @MainActor in
-            let key = await Self.loadKey()
-            applyKey(key)
+            let anthropic = await Self.loadAnthropicKey()
+            applyAnthropicKey(anthropic)
+            let custom = await Self.loadCustomKey()
+            applyCustomKey(custom)
         }
     }
 
-    private func applyKey(_ key: String) {
-        hasKey = !key.isEmpty
-        maskedKey = mask(key)
+    private func applyAnthropicKey(_ key: String) {
+        hasAnthropicKey = !key.isEmpty
+        maskedAnthropicKey = mask(key)
     }
 
-    private func save() {
-        let key = draft.trimmingCharacters(in: .whitespaces)
+    private func applyCustomKey(_ key: String) {
+        hasCustomKey = !key.isEmpty
+        maskedCustomKey = mask(key)
+    }
+
+    private func saveAnthropicKey() {
+        let key = anthropicDraft.trimmingCharacters(in: .whitespaces)
         guard !key.isEmpty else { return }
-        draft = ""
-        isFocused = false
+        anthropicDraft = ""
+        focusedField = nil
         Task { @MainActor in
             await Task.detached(priority: .userInitiated) {
                 AnthropicKeychain.save(key)
             }.value
-            applyKey(key)
+            applyAnthropicKey(key)
         }
     }
 
-    private func remove() {
-        draft = ""
+    private func removeAnthropicKey() {
+        anthropicDraft = ""
         Task { @MainActor in
             await Task.detached(priority: .userInitiated) {
                 AnthropicKeychain.delete()
             }.value
-            applyKey("")
+            applyAnthropicKey("")
         }
     }
 
-    private static func loadKey() async -> String {
+    private func saveCustomKey() {
+        let key = customKeyDraft.trimmingCharacters(in: .whitespaces)
+        guard !key.isEmpty else { return }
+        customKeyDraft = ""
+        focusedField = nil
+        Task { @MainActor in
+            await Task.detached(priority: .userInitiated) {
+                CustomKeychain.save(key)
+            }.value
+            applyCustomKey(key)
+        }
+    }
+
+    private func removeCustomKey() {
+        customKeyDraft = ""
+        Task { @MainActor in
+            await Task.detached(priority: .userInitiated) {
+                CustomKeychain.delete()
+            }.value
+            applyCustomKey("")
+        }
+    }
+
+    private static func loadAnthropicKey() async -> String {
         await Task.detached(priority: .utility) {
             AnthropicKeychain.load() ?? ""
+        }.value
+    }
+
+    private static func loadCustomKey() async -> String {
+        await Task.detached(priority: .utility) {
+            CustomKeychain.load() ?? ""
         }.value
     }
 
