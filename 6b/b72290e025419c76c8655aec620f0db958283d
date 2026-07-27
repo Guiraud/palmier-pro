@@ -1,0 +1,43 @@
+Sources/PalmierPro/Agent/Clients/OpenAICompatibleBridge.swift
+  s_526b4579abb046::t_5ad1be74e0d02b 1-263,265-266,268-281
+  s_526b4579abb046::t_78c559a957f305 264,267
+Sources/PalmierPro/Resources/Info.plist
+  s_526b4579abb046::t_a8ac36a8715803 63-67
+Sources/PalmierPro/Settings/AgentPane.swift
+  s_526b4579abb046::t_9fd17ae9fb69cd 280-282
+  s_526b4579abb046::t_e917a42f866c15 9-19,26,28-31,47-59,61-67,70-72,74-75,77,80,87,108,110-148,150-153,155-156,160-185,188,191-195,197-205,207,219,223,226-251,255-260,284-287,291-298,301-302,304-305,310,314-315,320-333,337-347,353-355,357
+  s_526b4579abb046::t_3a39707f027c85 60
+  s_526b4579abb046::t_90b63d80e0c719 149,154
+  s_526b4579abb046::t_463a38ebf7abdc 6-8,27,38-46
+  s_526b4579abb046::t_2babfc7bbb8df6 186-187,189-190,196
+  s_526b4579abb046::t_a3a36d1d719e3f 356
+  s_526b4579abb046::t_3057c6d379057c 358
+Tests/PalmierProTests/Agent/OpenAICompatibleBridgeTests.swift
+  s_526b4579abb046::t_612c4691a6764f 1-122
+Sources/PalmierPro/Agent/AgentService.swift
+  s_526b4579abb046::t_eb40296c6cdabe 372
+  s_526b4579abb046::t_e47e99a75c560b 352-358
+  s_526b4579abb046::t_db32866fe77158 9-13,15-20,22-27,29-31,34-44,46,50-53,55,58-62,67,74-75,77-79,91-103
+  s_526b4579abb046::t_bfca739536afa9 14,21,28
+Sources/PalmierPro/Agent/Clients/CustomClient.swift
+  s_526b4579abb046::t_2e81572c53a085 1-167
+Sources/PalmierPro/Agent/Panel/AgentPanelView.swift
+  s_526b4579abb046::t_518ced4bdf4be5 141-150,173-178
+  s_526b4579abb046::t_0e2ecc1bdf8c51 351
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.16",
+  "base_commit_sha": "6bb72290e025419c76c8655aec620f0db958283d",
+  "prompts": {},
+  "sessions": {
+    "s_526b4579abb046": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "11c49a6e-a209-4e3e-88f6-9ac607a95664",
+        "model": "default"
+      },
+      "human_author": "Guiraud <mehdi.guiraud@gmail.com>"
+    }
+  }
+}
